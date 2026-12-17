@@ -306,7 +306,20 @@ let gl = null, glReady = false, glMe = null, follow = true, mapBlob = null;
 function loadScript(src) {
   return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('載入失敗 ' + src)); document.head.appendChild(s); });
 }
+// 存在 IndexedDB（Safari 最穩），舊版存在 Cache Storage 的也讀得到
+function idb() {
+  return new Promise((ok, no) => { const q = indexedDB.open('speedcam', 1); q.onupgradeneeded = () => q.result.createObjectStore('files'); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
+}
+async function idbDo(mode, fn) {
+  const db = await idb();
+  return new Promise((ok, no) => { const t = db.transaction('files', mode), r = fn(t.objectStore('files')); t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => no(t.error); });
+}
+async function saveMap(blob) {
+  try { await idbDo('readwrite', st => st.put(blob, 'taiwan')); return; } catch (e) {}
+  await (await caches.open(MAP_CACHE)).put(MAP_URL, new Response(blob));
+}
 async function cachedMap() {
+  try { const b = await idbDo('readonly', st => st.get('taiwan')); if (b && b.size) return b; } catch (e) {}
   try { const r = await (await caches.open(MAP_CACHE)).match(MAP_URL); return r ? await r.blob() : null; } catch (e) { return null; }
 }
 function showMapInfo() {
@@ -328,8 +341,8 @@ $('dlmap').addEventListener('click', async () => {
       $('mapInfo').textContent = `下載中 ${(got / 1e6).toFixed(0)}${total ? ' / ' + (total / 1e6).toFixed(0) : ''} MB…`;
     }
     const blob = new Blob(parts);
-    await (await caches.open(MAP_CACHE)).put(MAP_URL, new Response(blob));
-    mapBlob = blob; showMapInfo();
+    await saveMap(blob);
+    mapBlob = (await cachedMap()) || blob; showMapInfo();
     if (gl) location.reload(); else await initMap(blob);
   } catch (e) { $('mapInfo').textContent = '下載失敗：' + e.message + '（空間不足或網路中斷）'; }
   btn.disabled = false;
@@ -414,7 +427,7 @@ function onPos(p) {
   const { latitude: lat, longitude: lon, accuracy, speed, heading } = p.coords, now = p.timestamp;
   $('gpsDot').className = 'dot ' + (accuracy < 30 ? 'ok' : 'bad');
   $('gpsTxt').textContent = `精度 ${Math.round(accuracy)} m`;
-  let kmh = speed != null && speed >= 0 ? speed * 3.6 : null;
+  let kmh = speed != null && speed > 0 ? speed * 3.6 : null;   // 有些手機停著或不知道時給 0，改用移動距離推算
   if (last) {
     const d = L.dist(last.lat, last.lon, lat, lon), dt = (now - last.t) / 1000;
     if (kmh == null && dt > 0) kmh = d / dt * 3.6;
