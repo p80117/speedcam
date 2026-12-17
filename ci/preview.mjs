@@ -23,6 +23,7 @@ for (const [name, bt] of [['chromium', chromium], ['webkit', webkit]]) {
   await pg.click('#dlmap');
   await pg.waitForFunction(() => /已存在/.test(document.getElementById('mapInfo').textContent), null, { timeout: 180000 });
   await pg.waitForTimeout(5000);
+  console.log(name, '存檔檢查', await pg.evaluate(() => new Promise(ok => { const q = indexedDB.open('speedcam', 1); q.onsuccess = () => { try { const g = q.result.transaction('files').objectStore('files').get('taiwan'); g.onsuccess = () => ok('idb ' + (g.result ? g.result.size : 'none')); g.onerror = () => ok('idb get err ' + g.error); } catch (e) { ok('idb err ' + e); } }; q.onerror = () => ok('idb open err ' + q.error); })));
   await pg.evaluate(() => { document.getElementById('setup').open = false; scrollTo(0, 0); });
   await pg.screenshot({ path: `shots/${name}-1-taiwan.png` });
   await pg.click('#go');
@@ -30,12 +31,12 @@ for (const [name, bt] of [['chromium', chromium], ['webkit', webkit]]) {
     await ctx.setGeolocation({ latitude: start.latitude + i * 16 / 110540, longitude: start.longitude, accuracy: 8 });
     await pg.waitForTimeout(1000);
     if (i === 30) { await pg.waitForTimeout(1200); await pg.screenshot({ path: `shots/${name}-2-alert.png` });
-      console.log(name, '接近時', JSON.stringify(await pg.evaluate(() => ({ dash: document.getElementById('dash').className, dist: document.getElementById('dist').textContent })))); }
+      console.log(name, '接近時', JSON.stringify(await pg.evaluate(() => ({ dash: document.getElementById('dash').className, dist: document.getElementById('dist').textContent, last: window.__last, db: document.getElementById('dbInfo').textContent })))); }
   }
   await pg.waitForTimeout(2500);
   const state = await pg.evaluate(() => ({ dash: document.getElementById('dash').className, dist: document.getElementById('dist').textContent, gps: document.getElementById('gpsTxt').textContent }));
   console.log(name, '開過後', JSON.stringify(state));
-  console.log(logs.filter(l => !l.startsWith('debug')).slice(0, 40).join('\n'));
+  console.log(logs.filter(l => !/GL Driver/.test(l)).slice(0, 40).join('\n'));
   // 重新開啟：確認地圖從手機快取載入
   await pg.reload();
   await pg.waitForFunction(() => !document.getElementById('mapgl').hidden, null, { timeout: 30000 }).catch(() => {});

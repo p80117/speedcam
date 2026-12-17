@@ -436,6 +436,7 @@ function onPos(p) {
   if (heading != null && !isNaN(heading) && heading >= 0 && (kmh || 0) > 8) course = heading;
   if (!last || L.dist(last.lat, last.lon, lat, lon) > 8) last = { lat, lon, t: now };
   kmh = kmh || 0;
+  window.__last = { kmh, course, accuracy, speed, heading };
 
   let hit = L.findAhead(cams, lat, lon, course, kmh, CFG);
   if (hit && hit.i === lastIdx && (!cur || hit.i !== cur.i) && Date.now() - lastMs < REARM_MS) hit = null;
