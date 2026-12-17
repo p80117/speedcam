@@ -38,18 +38,21 @@
   }
 
   // ---- 警政署 CSV 解析 ----
-  const DIR = { 北: 0, 東: 90, 南: 180, 西: 270 };
+  const DIR = { 北: 0, 東北: 45, 東: 90, 東南: 135, 南: 180, 西南: 225, 西: 270, 西北: 315 };
+  // 「北向南」「西南向東北」= 從前者開往後者；「南向」「往南」「南下」= 往南開
   function parseHeading(t, flip) {
     t = (t || '').trim();
-    let h = [];
+    let h = [], m;
     if (t && !t.includes('雙向')) {
-      let m = t.match(/([東西南北])\s*(?:向|往|→|至)\s*([東西南北])/);
-      if (m) { if (m[1] !== m[2]) h = [DIR[m[2]]]; }
+      if ((m = t.match(/([東西南北]{1,2})\s*(?:向|往|→|至)\s*([東西南北]{1,2})/)) && m[1] in DIR && m[2] in DIR) {
+        if (m[1] !== m[2]) h = [DIR[m[2]]];
+      }
       else if (t.includes('北上')) h = [0];
       else if (t.includes('南下')) h = [180];
       else if (t.includes('東行')) h = [90];
       else if (t.includes('西行')) h = [270];
-      else if ((m = t.match(/(?:往|向)\s*([東西南北])/))) h = [DIR[m[1]]];
+      else if ((m = t.match(/(?:往|向)\s*([東西南北]{1,2})(?![東西南北])/)) && m[1] in DIR) h = [DIR[m[1]]];
+      else if ((m = t.match(/^([東西南北]{1,2})向(?:車道|方向)?$/)) && m[1] in DIR) h = [DIR[m[1]]];
     }
     return flip ? h.map(x => (x + 180) % 360) : h;
   }
