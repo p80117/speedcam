@@ -1,0 +1,33 @@
+name: 產生離線台灣地圖
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  map:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 下載 pmtiles 工具
+        run: |
+          curl -sSfL https://github.com/protomaps/go-pmtiles/releases/download/v1.28.0/go-pmtiles_1.28.0_Linux_x86_64.tar.gz | tar xz pmtiles
+          ./pmtiles version
+      - name: 擷取台灣（含金門、馬祖）
+        run: |
+          for i in $(seq 1 10); do
+            d=$(date -u -d "-$i day" +%Y%m%d)
+            if curl -sfI "https://build.protomaps.com/$d.pmtiles" >/dev/null; then SRC=$d; break; fi
+          done
+          echo "來源 $SRC"; test -n "$SRC"
+          mkdir -p map
+          ./pmtiles extract "https://build.protomaps.com/$SRC.pmtiles" map/taiwan.pmtiles --bbox=118.1,21.8,122.1,26.45 --maxzoom=${MAXZOOM:-13} --download-threads=8
+          ls -l map/taiwan.pmtiles
+          ./pmtiles show map/taiwan.pmtiles | head -30
+          size=$(stat -c %s map/taiwan.pmtiles)
+          test "$size" -lt 95000000 || { echo "檔案太大 $size"; exit 1; }
+          echo "$SRC" > map/source.txt
+      - name: 存回 repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add map/taiwan.pmtiles map/source.txt
+          git commit -m "產生離線台灣地圖 $(cat map/source.txt)" && git push
