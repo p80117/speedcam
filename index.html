@@ -57,6 +57,10 @@ input[type=number]{width:84px;font-size:16px;padding:8px;border-radius:10px;bord
 #follow{position:absolute;right:10px;bottom:38px;z-index:2;min-height:44px;font-size:15px;background:#000000aa}
 .me{width:0;height:0;border-left:11px solid transparent;border-right:11px solid transparent;border-bottom:26px solid var(--go);filter:drop-shadow(0 0 2px #000)}
 [hidden]{display:none!important}
+body.hasmap #dash{min-height:auto;padding:14px 18px}
+body.hasmap #spd{font-size:clamp(60px,18vw,96px)}
+body.hasmap #sign{width:clamp(72px,20vw,100px);border-width:clamp(8px,2.4vw,11px);font-size:clamp(28px,8vw,40px)}
+body.hasmap #idle{display:none}
 #mapTip{position:absolute;left:14px;bottom:10px;font-size:13px;color:var(--mute);pointer-events:none}
 #zoom{position:absolute;right:10px;top:10px;min-height:40px;padding:0 14px;font-size:15px;border-radius:12px;background:#00000066}
 a{color:#7cc4ff}
@@ -359,7 +363,7 @@ async function initMap(blob) {
   maplibregl.setWorkerUrl(base + 'maplibre-gl-csp-worker.js');
   const proto = new pmtiles.Protocol(); maplibregl.addProtocol('pmtiles', proto.tile);
   proto.add(new pmtiles.PMTiles(new pmtiles.FileSource(new File([blob], 'taiwan.pmtiles'))));
-  $('map').hidden = true; $('zoom').hidden = true; $('mapTip').hidden = true; $('mapgl').hidden = false;
+  document.body.classList.add('hasmap'); $('map').hidden = true; $('zoom').hidden = true; $('mapTip').hidden = true; $('mapgl').hidden = false;
   gl = new maplibregl.Map({
     container: 'mapgl',
     style: { version: 8, glyphs: base + 'fonts/{fontstack}/{range}.pbf', sprite: base + 'sprites/dark',
@@ -401,7 +405,7 @@ function updateGL() {
 $('follow').addEventListener('click', () => { follow = true; $('follow').hidden = true; updateGL(); });
 (async () => {
   mapBlob = await cachedMap();
-  if (mapBlob) { showMapInfo(); initMap(mapBlob).catch(e => say('地圖載入失敗：' + e.message)); }
+  if (mapBlob) { showMapInfo(); initMap(mapBlob).catch(e => { $('mapInfo').textContent = '地圖載入失敗：' + e.message; }); }
 })();
 
 

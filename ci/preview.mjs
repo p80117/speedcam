@@ -26,17 +26,21 @@ for (const [name, bt] of [['chromium', chromium], ['webkit', webkit]]) {
   await pg.evaluate(() => { document.getElementById('setup').open = false; scrollTo(0, 0); });
   await pg.screenshot({ path: `shots/${name}-1-taiwan.png` });
   await pg.click('#go');
-  for (let i = 0; i <= 22; i++) {            // 每秒約 14 m（50 km/h）
-    await ctx.setGeolocation({ latitude: start.latitude + i * 14 / 110540, longitude: start.longitude, accuracy: 8 });
+  for (let i = 0; i <= 44; i++) {            // 每秒約 16 m（約 58 km/h，超過速限 50）
+    await ctx.setGeolocation({ latitude: start.latitude + i * 16 / 110540, longitude: start.longitude, accuracy: 8 });
     await pg.waitForTimeout(1000);
+    if (i === 30) { await pg.waitForTimeout(1200); await pg.screenshot({ path: `shots/${name}-2-alert.png` });
+      console.log(name, '接近時', JSON.stringify(await pg.evaluate(() => ({ dash: document.getElementById('dash').className, dist: document.getElementById('dist').textContent })))); }
   }
   await pg.waitForTimeout(2500);
-  await pg.screenshot({ path: `shots/${name}-2-driving.png` });
   const state = await pg.evaluate(() => ({ dash: document.getElementById('dash').className, dist: document.getElementById('dist').textContent, gps: document.getElementById('gpsTxt').textContent }));
-  console.log(name, JSON.stringify(state));
+  console.log(name, '開過後', JSON.stringify(state));
   console.log(logs.filter(l => !l.startsWith('debug')).slice(0, 40).join('\n'));
   // 重新開啟：確認地圖從手機快取載入
-  await pg.reload(); await pg.waitForTimeout(6000);
+  await pg.reload();
+  await pg.waitForFunction(() => !document.getElementById('mapgl').hidden, null, { timeout: 30000 }).catch(() => {});
+  await pg.waitForTimeout(4000);
+  console.log(name, '重開', await pg.evaluate(() => document.getElementById('mapInfo').textContent + ' / mapgl hidden=' + document.getElementById('mapgl').hidden));
   await pg.screenshot({ path: `shots/${name}-3-reopen.png` });
   await b.close();
 }
