@@ -4,12 +4,12 @@ permissions:
   contents: write
 jobs:
   shots:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 20 }
-      - run: npm i --no-save playwright@1.49 && npx playwright install --with-deps chromium webkit
+        with: { node-version: 22 }
+      - run: npm i --no-save playwright@latest && npx playwright install --with-deps chromium webkit
       - run: python3 -m http.server 8000 >/dev/null 2>&1 &
       - run: sleep 2 && node ci/preview.mjs
       - name: 截圖存到 preview 分支
