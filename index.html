@@ -315,7 +315,7 @@ async function idbDo(mode, fn) {
   return new Promise((ok, no) => { const t = db.transaction('files', mode), r = fn(t.objectStore('files')); t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => no(t.error); });
 }
 async function saveMap(blob) {
-  try { await idbDo('readwrite', st => st.put(blob, 'taiwan')); return; } catch (e) {}
+  try { await idbDo('readwrite', st => st.put(blob, 'taiwan')); return; } catch (e) { window.__saveErr = String(e); }
   await (await caches.open(MAP_CACHE)).put(MAP_URL, new Response(blob));
 }
 async function cachedMap() {
@@ -424,7 +424,7 @@ $('follow').addEventListener('click', () => { follow = true; $('follow').hidden 
 
 // ---------- GPS ----------
 function onPos(p) {
-  const { latitude: lat, longitude: lon, accuracy, speed, heading } = p.coords, now = p.timestamp;
+  const { latitude: lat, longitude: lon, accuracy, speed, heading } = p.coords, now = performance.now();
   $('gpsDot').className = 'dot ' + (accuracy < 30 ? 'ok' : 'bad');
   $('gpsTxt').textContent = `精度 ${Math.round(accuracy)} m`;
   let kmh = speed != null && speed > 0 ? speed * 3.6 : null;   // 有些手機停著或不知道時給 0，改用移動距離推算

@@ -10,10 +10,11 @@ console.log('目標測速點', cam);
 fs.mkdirSync('shots', { recursive: true });
 let bad = 0;
 for (const [name, bt] of [['chromium', chromium], ['webkit', webkit]]) {
-  const b = await bt.launch();
   const start = { latitude: cam.lat - 700 / 110540, longitude: cam.lon };
-  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, geolocation: start, permissions: ['geolocation'] });
-  const pg = await ctx.newPage(), logs = [];
+  // 用會保留資料的瀏覽器設定檔，才像手機一樣重開後資料還在
+  const ctx = await bt.launchPersistentContext(fs.mkdtempSync('/tmp/prof-'), { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, geolocation: start, permissions: ['geolocation'] });
+  const b = ctx;
+  const pg = ctx.pages()[0] || await ctx.newPage(), logs = [];
   pg.on('console', m => logs.push(m.type() + ': ' + m.text()));
   pg.on('pageerror', e => { logs.push('PAGEERROR ' + e.message); bad++; });
   pg.on('request', r => { if (!/^(http:\/\/localhost|blob:|data:)/.test(r.url())) { logs.push('EXTERNAL ' + r.url()); bad++; } });
@@ -23,7 +24,7 @@ for (const [name, bt] of [['chromium', chromium], ['webkit', webkit]]) {
   await pg.click('#dlmap');
   await pg.waitForFunction(() => /已存在/.test(document.getElementById('mapInfo').textContent), null, { timeout: 180000 });
   await pg.waitForTimeout(5000);
-  console.log(name, '存檔檢查', await pg.evaluate(() => new Promise(ok => { const q = indexedDB.open('speedcam', 1); q.onsuccess = () => { try { const g = q.result.transaction('files').objectStore('files').get('taiwan'); g.onsuccess = () => ok('idb ' + (g.result ? g.result.size : 'none')); g.onerror = () => ok('idb get err ' + g.error); } catch (e) { ok('idb err ' + e); } }; q.onerror = () => ok('idb open err ' + q.error); })));
+  console.log(name, '存檔檢查', await pg.evaluate(() => new Promise(ok => { const q = indexedDB.open('speedcam', 1); q.onsuccess = () => { try { const g = q.result.transaction('files').objectStore('files').get('taiwan'); g.onsuccess = () => ok('idb ' + (g.result ? g.result.size : 'none') + ' ' + (window.__saveErr || '')); g.onerror = () => ok('idb get err ' + g.error); } catch (e) { ok('idb err ' + e); } }; q.onerror = () => ok('idb open err ' + q.error); })));
   await pg.evaluate(() => { document.getElementById('setup').open = false; scrollTo(0, 0); });
   await pg.screenshot({ path: `shots/${name}-1-taiwan.png` });
   await pg.click('#go');
