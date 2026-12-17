@@ -1,5 +1,5 @@
 // 離線快取：沒有網路（隧道、山區）時 App 仍能開啟
-const CACHE = 'speedcam-v1';
+const CACHE = 'speedcam-v2';
 const FILES = ['./', 'index.html', 'camlogic.js', 'manifest.json', 'icon-180.png'];
 
 self.addEventListener('install', e => {

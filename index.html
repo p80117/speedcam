@@ -51,6 +51,10 @@ input[type=number]{width:84px;font-size:16px;padding:8px;border-radius:10px;bord
 .file input{position:absolute;opacity:0;width:1px;height:1px}
 .small{font-size:13px;color:var(--mute)}
 #dirs{font-size:13px;color:var(--mute);margin:8px 0 0;padding-left:18px}
+#mapbox{position:relative;background:var(--panel);border-radius:22px;overflow:hidden}
+#map{display:block;width:100%;aspect-ratio:1/1;max-height:52vh;touch-action:manipulation}
+#mapTip{position:absolute;left:14px;bottom:10px;font-size:13px;color:var(--mute);pointer-events:none}
+#zoom{position:absolute;right:10px;top:10px;min-height:40px;padding:0 14px;font-size:15px;border-radius:12px;background:#00000066}
 a{color:#7cc4ff}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -71,6 +75,12 @@ a{color:#7cc4ff}
       <div id="addr"></div>
     </div>
     <div id="idle">按「開始」後把手機放在支架上，畫面保持亮著。</div>
+  </section>
+
+  <section id="mapbox" aria-label="附近測速點地圖">
+    <canvas id="map"></canvas>
+    <button id="zoom" type="button">1 km</button>
+    <div id="mapTip">按「開始」後顯示你附近的測速點</div>
   </section>
 
   <button id="go">開始</button>
@@ -213,6 +223,70 @@ function render(kmh, hit) {
   $('bar').firstChild.style.width = Math.max(0, Math.min(100, 100 - hit.d / L.lookahead(kmh, CFG) * 100)) + '%';
 }
 
+
+// ---------- 地圖（全部在手機上畫，不下載地圖圖資，所以不會透露你的位置） ----------
+const ZOOMS = [1000, 3000, 500];
+let zi = +(store.get('opt_zoom') || 0) % ZOOMS.length, me = null;
+$('zoom').textContent = ZOOMS[zi] >= 1000 ? ZOOMS[zi] / 1000 + ' km' : ZOOMS[zi] + ' m';
+$('zoom').addEventListener('click', () => {
+  zi = (zi + 1) % ZOOMS.length; store.set('opt_zoom', zi);
+  $('zoom').textContent = ZOOMS[zi] >= 1000 ? ZOOMS[zi] / 1000 + ' km' : ZOOMS[zi] + ' m';
+  drawMap();
+});
+function drawMap() {
+  const cv = $('map'), dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  $('mapTip').style.display = me ? 'none' : '';
+  if (!me) return;
+  const R = ZOOMS[zi], cx = W / 2, cy = H * 0.62, sc = Math.min(W, H) * 0.56 / R;
+  const up = course ?? 0, rot = up * Math.PI / 180;           // 行進方向朝上
+  const kx = 111320 * Math.cos(me.lat * Math.PI / 180), ky = 110540;
+  const P = (lat, lon) => {
+    const x = (lon - me.lon) * kx, y = (lat - me.lat) * ky;
+    return [cx + (x * Math.cos(rot) - y * Math.sin(rot)) * sc, cy - (x * Math.sin(rot) + y * Math.cos(rot)) * sc];
+  };
+  // 距離圈
+  g.strokeStyle = '#ffffff1f'; g.fillStyle = '#8b949e'; g.font = '12px -apple-system,sans-serif'; g.lineWidth = 1;
+  for (const f of [0.5, 1]) {
+    g.beginPath(); g.arc(cx, cy, R * f * sc, 0, 7); g.stroke();
+    const m = R * f; g.fillText(m >= 1000 ? m / 1000 + ' km' : m + ' m', cx + 4, cy - R * f * sc - 4);
+  }
+  // 精度範圍
+  if (me.acc > 15) { g.fillStyle = '#7cc4ff22'; g.beginPath(); g.arc(cx, cy, Math.min(me.acc * sc, W), 0, 7); g.fill(); }
+  // 北方
+  g.save(); g.translate(W - 26, H - 26); g.rotate(-rot);
+  g.fillStyle = '#e0242f'; g.beginPath(); g.moveTo(0, -12); g.lineTo(5, 0); g.lineTo(-5, 0); g.fill();
+  g.fillStyle = '#8b949e'; g.beginPath(); g.moveTo(0, 12); g.lineTo(5, 0); g.lineTo(-5, 0); g.fill();
+  g.restore(); g.fillStyle = '#f2f4f6'; g.font = '600 11px -apple-system,sans-serif'; g.textAlign = 'center';
+  g.fillText('N', W - 26 - Math.sin(rot) * 22, H - 26 - Math.cos(rot) * 22 + 4);
+  // 測速點
+  const dLat = R * 1.6 / ky, dLon = R * 1.6 / kx;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (let i = 0; i < cams.length; i++) {
+    const k = cams[i];
+    if (Math.abs(k.lat - me.lat) > dLat || Math.abs(k.lon - me.lon) > dLon) continue;
+    const [x, y] = P(k.lat, k.lon), hot = cur && cur.i === i, r = hot ? 15 : 12;
+    if (k.h >= 0) {                                               // 拍攝方向（開往哪邊）
+      const a = (k.h - up) * Math.PI / 180;
+      g.strokeStyle = hot ? '#ffb020' : '#ffffff88'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.sin(a) * (r + 10), y - Math.cos(a) * (r + 10)); g.stroke();
+    }
+    g.fillStyle = '#fff'; g.strokeStyle = hot ? '#ffb020' : '#e0242f'; g.lineWidth = hot ? 4 : 3;
+    g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = '#111'; g.font = `700 ${hot ? 13 : 11}px -apple-system,sans-serif`;
+    g.fillText(k.limit || '?', x, y + 1);
+  }
+  // 自己
+  g.fillStyle = '#2fbf71'; g.strokeStyle = '#0e1114'; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(cx, cy - 14); g.lineTo(cx + 10, cy + 10); g.lineTo(cx, cy + 5); g.lineTo(cx - 10, cy + 10); g.closePath(); g.fill(); g.stroke();
+  g.textAlign = 'start'; g.textBaseline = 'alphabetic';
+}
+window.addEventListener('resize', drawMap);
+
 // ---------- GPS ----------
 function onPos(p) {
   const { latitude: lat, longitude: lon, accuracy, speed, heading } = p.coords, now = p.timestamp;
@@ -252,6 +326,7 @@ function onPos(p) {
     }
   }
   render(kmh, cur);
+  me = { lat, lon, acc: accuracy }; drawMap();
 }
 function onErr(e) {
   $('gpsDot').className = 'dot bad';
@@ -271,7 +346,7 @@ document.addEventListener('visibilitychange', () => {
 $('go').addEventListener('click', () => {
   if (watchId != null) {
     navigator.geolocation.clearWatch(watchId); watchId = null;
-    wake?.release?.(); wake = null; cur = null; last = null;
+    wake?.release?.(); wake = null; cur = null; last = null; me = null; drawMap();
     $('go').textContent = '開始'; $('go').classList.remove('on');
     $('gpsDot').className = 'dot'; $('gpsTxt').textContent = 'GPS 未啟動';
     render(0, null); say(''); return;
