@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>測速照相提示</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0e1114">
+<!-- 安全鎖：只准連回同一個網站，定位資料無法被送到任何外部伺服器 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="測速提示">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+:root{color-scheme:dark;--bg:#0e1114;--panel:#171b20;--line:#262c33;--ink:#f2f4f6;--mute:#8b949e;--red:#e0242f;--go:#2fbf71;--warn:#ffb020}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"PingFang TC","Noto Sans TC",system-ui,sans-serif;overflow-x:clip;
+  padding:env(safe-area-inset-top,0) max(16px,env(safe-area-inset-right,0)) env(safe-area-inset-bottom,0) max(16px,env(safe-area-inset-left,0))}
+main{max-width:560px;margin:0 auto;min-height:100%;display:flex;flex-direction:column;gap:14px;padding-block:14px 24px}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;color:var(--mute)}
+header b{color:var(--ink);font-size:17px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--mute);margin-right:6px;vertical-align:middle}
+.dot.ok{background:var(--go)}.dot.bad{background:var(--red)}
+#dash{position:relative;background:var(--panel);border-radius:22px;padding:22px 20px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;min-height:44vh;transition:background .3s}
+#dash.alert{background:#3a1216}#dash.over{background:#6b0d14}
+#spd{font-size:clamp(84px,30vw,150px);font-weight:700;line-height:.95;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+#unit{color:var(--mute);font-size:17px;margin-top:6px}
+#sign{width:clamp(96px,30vw,140px);aspect-ratio:1;border-radius:50%;background:#fff;border:clamp(10px,3.2vw,15px) solid var(--red);display:grid;place-items:center;color:#111;font-weight:800;font-size:clamp(34px,11vw,54px);font-variant-numeric:tabular-nums;visibility:hidden}
+#info{grid-column:1/-1;display:none}
+#dash.alert #sign,#dash.over #sign{visibility:visible}
+#dash.alert #info,#dash.over #info{display:block}
+#bar{height:12px;border-radius:6px;background:#ffffff22;overflow:hidden;margin:4px 0 8px}
+#bar i{display:block;height:100%;width:0;background:var(--warn);transition:width .5s}
+#dist{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
+#addr{color:#ffffffb0;font-size:15px}
+#idle{grid-column:1/-1;color:var(--mute);font-size:15px}
+button,.file{appearance:none;border:0;border-radius:14px;min-height:52px;padding:0 18px;font:600 17px/1 inherit;color:var(--ink);background:var(--line);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+button:focus-visible,.file:focus-within,input:focus-visible{outline:3px solid var(--warn);outline-offset:2px}
+#go{background:var(--go);color:#04140b;font-size:19px;min-height:60px}
+#go.on{background:var(--red);color:#fff}
+.row{display:flex;flex-wrap:wrap;gap:10px}.row>*{flex:1 1 140px}
+#msg{min-height:22px;font-size:14px;color:var(--warn)}
+details{background:var(--panel);border-radius:16px;padding:4px 16px}
+summary{min-height:48px;display:flex;align-items:center;font-weight:600;cursor:pointer}
+details[open]{padding-bottom:16px}
+label.opt{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;border-top:1px solid var(--line)}
+input[type=checkbox]{width:24px;height:24px;accent-color:var(--go)}
+input[type=number]{width:84px;font-size:16px;padding:8px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+.small{font-size:13px;color:var(--mute)}
+#dirs{font-size:13px;color:var(--mute);margin:8px 0 0;padding-left:18px}
+a{color:#7cc4ff}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <b>測速照相提示</b>
+    <span><span id="gpsDot" class="dot"></span><span id="gpsTxt">GPS 未啟動</span></span>
+  </header>
+
+  <section id="dash" aria-live="polite">
+    <div><div id="spd">0</div><div id="unit">km/h</div></div>
+    <div id="sign" aria-label="速限">–</div>
+    <div id="info">
+      <div id="bar"><i></i></div>
+      <div id="dist">– m</div>
+      <div id="addr"></div>
+    </div>
+    <div id="idle">按「開始」後把手機放在支架上，畫面保持亮著。</div>
+  </section>
+
+  <button id="go">開始</button>
+  <div id="msg" role="status"></div>
+
+  <details id="setup">
+    <summary>資料與設定</summary>
+    <p class="small" id="dbInfo">尚未載入測速點資料</p>
+    <div class="row">
+      <a class="file" id="upd" href="https://github.com/p80117/speedcam/actions/workflows/update-data.yml">更新資料</a>
+      <button id="reload" type="button">重新載入</button>
+    </div>
+    <p class="small">點「更新資料」會開 GitHub，按 Run workflow 抓警政署最新資料；約 1 分鐘後回來按「重新載入」。</p>
+    <div class="row">
+      <label class="file" for="csv">匯入 CSV<input id="csv" type="file" accept=".csv,text/csv"></label>
+      <button id="test" type="button">測試提醒</button>
+    </div>
+    <p class="small">資料：<a href="https://data.gov.tw/dataset/7320">警政署「測速執法設置點」</a>，也可以自己下載 CSV 後匯入。</p>
+    <label class="opt">語音提醒<input id="voice" type="checkbox" checked></label>
+    <label class="opt">超速幾 km/h 才警告<input id="margin" type="number" min="0" max="20" value="3"></label>
+    <label class="opt">方向反過來（提醒到對向車道時勾選）<input id="flip" type="checkbox"></label>
+    <ul id="dirs"></ul>
+  </details>
+</main>
+
+<script src="camlogic.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const L = window.CamLogic, CFG = L.DEFAULT_CFG;
+const NEAR_M = 150, REARM_MS = 60000;
+let cams = [], rawCSV = null, watchId = null, wake = null, ac = null;
+let last = null, course = null, cur = null, near = false, lastIdx = -1, lastMs = 0, lastOver = 0, overSaid = false;
+
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } },
+};
+
+// ---------- 設定 ----------
+for (const id of ['voice', 'margin', 'flip']) {
+  const el = $(id), v = store.get('opt_' + id);
+  if (v != null) el.type === 'checkbox' ? (el.checked = v === '1') : (el.value = v);
+  el.addEventListener('change', () => {
+    store.set('opt_' + id, el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value);
+    if (id === 'flip' && rawCSV) loadCSV(rawCSV, store.get('db_date'));
+  });
+}
+
+// ---------- 資料 ----------
+function showDB(date) {
+  $('dbInfo').textContent = cams.length
+    ? `已載入 ${cams.length.toLocaleString()} 個測速點${date ? '（' + date + ' 匯入）' : ''}`
+    : '尚未載入測速點資料，請先匯入 CSV';
+}
+function loadCSV(text, date) {
+  const r = L.camsFromCSV(text, $('flip').checked);
+  cams = r.cams; rawCSV = text;
+  const ul = $('dirs'); ul.textContent = '';
+  Object.entries(r.dirs).sort((a, b) => b[1].n - a[1].n).slice(0, 12).forEach(([t, v]) => {
+    const li = document.createElement('li');
+    li.textContent = `${t} → ${v.h.length ? v.h.map(x => x + '°').join(',') : '不分方向'}（${v.n}）`;
+    ul.appendChild(li);
+  });
+  showDB(date);
+  return r;
+}
+$('csv').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const text = L.decode(await f.arrayBuffer());
+    const d = new Date(), date = `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
+    const r = loadCSV(text, date);
+    const saved = store.set('db_csv', text) && store.set('db_date', date);
+    say(`匯入 ${r.cams.length} 個測速點` + (r.skipped ? `，略過 ${r.skipped} 筆座標有問題的資料` : '') + (saved ? '' : '（空間不足，下次要重新匯入）'));
+  } catch (err) { say('匯入失敗：' + err.message); }
+  e.target.value = '';
+});
+// 從同一個網站讀 cams.csv（只連回自己的網站，不會連到外部）
+async function fetchServerCSV() {
+  const r = await fetch('cams.csv', { cache: 'no-cache' });
+  if (!r.ok) throw new Error('網站上還沒有 cams.csv');
+  const text = L.decode(await r.arrayBuffer());
+  const lm = r.headers.get('last-modified'), d = lm ? new Date(lm) : new Date();
+  const date = `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} 版`;
+  const res = loadCSV(text, date);
+  store.set('db_csv', text) && store.set('db_date', date);
+  return res;
+}
+(async () => {
+  // 1) 網站上有 cams.csv 就用它；2) 否則用上次存在手機的
+  try { await fetchServerCSV(); return; } catch (e) {}
+  const t = store.get('db_csv');
+  if (t) { try { loadCSV(t, store.get('db_date')); return; } catch (e) {} }
+  showDB(); $('setup').open = true;
+})();
+$('reload').addEventListener('click', async () => {
+  say('載入中…');
+  try { const r = await fetchServerCSV(); say(`已載入 ${r.cams.length} 個測速點`); }
+  catch (e) { say('載入失敗：' + e.message + '，沿用手機上的資料'); }
+});
+
+// ---------- 聲音 ----------
+function beep(pattern) { // [on, off, on, ...] ms
+  if (!ac) return;
+  let t = ac.currentTime;
+  pattern.forEach((ms, i) => {
+    if (i % 2 === 0) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.frequency.value = 1760; o.type = 'square';
+      g.gain.setValueAtTime(0.25, t); g.gain.setValueAtTime(0, t + ms / 1000);
+      o.connect(g).connect(ac.destination); o.start(t); o.stop(t + ms / 1000 + 0.02);
+    }
+    t += ms / 1000;
+  });
+}
+function speak(text) {
+  if (!$('voice').checked || !('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text); u.lang = 'zh-TW'; u.rate = 1.05;
+  speechSynthesis.speak(u);
+}
+function unlockAudio() {
+  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) {}
+  if ('speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); }
+}
+function say(t) { $('msg').textContent = t; }
+
+// ---------- 畫面 ----------
+function render(kmh, hit) {
+  $('spd').textContent = Math.round(kmh);
+  const dash = $('dash');
+  if (!hit) { dash.className = ''; $('idle').style.display = watchId == null ? '' : 'none'; return; }
+  const k = cams[hit.i], over = k.limit && kmh > k.limit + +$('margin').value;
+  dash.className = over ? 'over' : 'alert';
+  $('idle').style.display = 'none';
+  $('sign').textContent = k.limit || '?';
+  $('dist').textContent = Math.round(hit.d) + ' m';
+  $('addr').textContent = k.addr;
+  $('bar').firstChild.style.width = Math.max(0, Math.min(100, 100 - hit.d / L.lookahead(kmh, CFG) * 100)) + '%';
+}
+
+// ---------- GPS ----------
+function onPos(p) {
+  const { latitude: lat, longitude: lon, accuracy, speed, heading } = p.coords, now = p.timestamp;
+  $('gpsDot').className = 'dot ' + (accuracy < 30 ? 'ok' : 'bad');
+  $('gpsTxt').textContent = `精度 ${Math.round(accuracy)} m`;
+  let kmh = speed != null && speed >= 0 ? speed * 3.6 : null;
+  if (last) {
+    const d = L.dist(last.lat, last.lon, lat, lon), dt = (now - last.t) / 1000;
+    if (kmh == null && dt > 0) kmh = d / dt * 3.6;
+    if (d > 8) course = L.bearing(last.lat, last.lon, lat, lon);
+  }
+  if (heading != null && !isNaN(heading) && heading >= 0 && (kmh || 0) > 8) course = heading;
+  if (!last || L.dist(last.lat, last.lon, lat, lon) > 8) last = { lat, lon, t: now };
+  kmh = kmh || 0;
+
+  let hit = L.findAhead(cams, lat, lon, course, kmh, CFG);
+  if (hit && hit.i === lastIdx && (!cur || hit.i !== cur.i) && Date.now() - lastMs < REARM_MS) hit = null;
+
+  if (hit && (!cur || hit.i !== cur.i)) {
+    cur = hit; near = false; overSaid = false;
+    const k = cams[hit.i];
+    beep([120, 120, 120]);
+    speak(`前方 ${Math.round(hit.d / 50) * 50} 公尺，測速照相` + (k.limit ? `，速限 ${k.limit}` : ''));
+  } else if (!hit && cur) {
+    const k = cams[cur.i], d = L.dist(lat, lon, k.lat, k.lon);
+    const behind = d > 40 && L.angDiff(L.bearing(lat, lon, k.lat, k.lon), course ?? 0) > 90;
+    if (behind || d > L.lookahead(kmh, CFG) + 150) { lastIdx = cur.i; lastMs = Date.now(); cur = null; }
+    else hit = cur = { i: cur.i, d };
+  } else if (hit) cur = hit;
+
+  if (cur) {
+    const k = cams[cur.i];
+    if (!near && cur.d < NEAR_M) { near = true; beep([500]); }
+    if (k.limit && kmh > k.limit + +$('margin').value && Date.now() - lastOver > 1500) {
+      lastOver = Date.now(); beep([70, 60, 70, 60, 70]);
+      if (!overSaid) { overSaid = true; speak('超速'); }
+    }
+  }
+  render(kmh, cur);
+}
+function onErr(e) {
+  $('gpsDot').className = 'dot bad';
+  $('gpsTxt').textContent = 'GPS 錯誤';
+  say(e.code === 1 ? '沒有定位權限：到「設定 › 隱私權與安全性 › 定位服務 › Safari 網站」允許。' : '定位失敗：' + e.message);
+}
+
+async function keepAwake() {
+  try { if ('wakeLock' in navigator) wake = await navigator.wakeLock.request('screen'); }
+  catch (e) { say('無法保持螢幕常亮，請到「設定 › 螢幕顯示與亮度 › 自動鎖定」改成「永不」。'); }
+}
+document.addEventListener('visibilitychange', () => {
+  if (watchId == null) return;
+  if (document.visibilityState === 'visible') { keepAwake(); say(''); }
+});
+
+$('go').addEventListener('click', () => {
+  if (watchId != null) {
+    navigator.geolocation.clearWatch(watchId); watchId = null;
+    wake?.release?.(); wake = null; cur = null; last = null;
+    $('go').textContent = '開始'; $('go').classList.remove('on');
+    $('gpsDot').className = 'dot'; $('gpsTxt').textContent = 'GPS 未啟動';
+    render(0, null); say(''); return;
+  }
+  if (!cams.length) { say('請先在「資料與設定」匯入 CSV'); $('setup').open = true; return; }
+  if (!('geolocation' in navigator)) { say('這個瀏覽器不支援定位'); return; }
+  unlockAudio(); keepAwake();
+  watchId = navigator.geolocation.watchPosition(onPos, onErr, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+  $('go').textContent = '停止'; $('go').classList.add('on');
+  say('切到其他 App 或鎖定螢幕時不會提醒');
+  render(0, null);
+});
+
+$('test').addEventListener('click', () => {
+  unlockAudio();
+  setTimeout(() => { beep([120, 120, 120]); speak('前方 500 公尺，測速照相，速限 60'); }, 150);
+});
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>

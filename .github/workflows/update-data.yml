@@ -1,0 +1,29 @@
+# 手動更新測速點資料：到 Actions 頁面按 Run workflow 才會執行，不會自動排程
+name: 更新測速點資料
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 下載警政署「測速執法設置點」
+        run: |
+          curl -fsSL --retry 3 -o new.csv \
+            "https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/EA5E6FCD-B82D-43B7-A5CF-E9893253187E/resource/D75D259D-78A4-4227-AB75-E077764B5613/download"
+          head -c 300 new.csv; echo
+          rows=$(wc -l < new.csv)
+          echo "rows: $rows"
+          [ "$rows" -gt 100 ] || { echo "資料筆數太少，不更新"; exit 1; }
+          head -1 new.csv | grep -q "Latitude" || iconv -f cp950 -t utf-8 new.csv | head -1 | grep -q "緯度\|Latitude" || { echo "欄位不對，不更新"; exit 1; }
+          mv new.csv cams.csv
+      - name: 存回 repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add cams.csv
+          if git diff --cached --quiet; then echo "資料沒有變動"; else git commit -m "更新測速點資料 $(TZ=Asia/Taipei date +%F)" && git push; fi
