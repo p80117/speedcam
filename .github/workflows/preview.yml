@@ -1,0 +1,20 @@
+name: 預覽截圖
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm i --no-save playwright@1.49 && npx playwright install --with-deps chromium webkit
+      - run: python3 -m http.server 8000 >/dev/null 2>&1 &
+      - run: sleep 2 && node ci/preview.mjs
+      - name: 截圖存到 preview 分支
+        if: always()
+        run: |
+          cd shots && git init -q && git checkout -q -b preview && git add . \
+          && git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "預覽截圖" \
+          && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" preview

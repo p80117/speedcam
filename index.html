@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0e1114">
 <!-- 安全鎖：只准連回同一個網站，定位資料無法被送到任何外部伺服器 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:; manifest-src 'self'; worker-src 'self' blob:; form-action 'none'; base-uri 'none'">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="測速提示">
@@ -53,6 +53,10 @@ input[type=number]{width:84px;font-size:16px;padding:8px;border-radius:10px;bord
 #dirs{font-size:13px;color:var(--mute);margin:8px 0 0;padding-left:18px}
 #mapbox{position:relative;background:var(--panel);border-radius:22px;overflow:hidden}
 #map{display:block;width:100%;aspect-ratio:1/1;max-height:52vh;touch-action:manipulation}
+#mapgl{width:100%;height:min(58vh,560px)}
+#follow{position:absolute;right:10px;bottom:38px;z-index:2;min-height:44px;font-size:15px;background:#000000aa}
+.me{width:0;height:0;border-left:11px solid transparent;border-right:11px solid transparent;border-bottom:26px solid var(--go);filter:drop-shadow(0 0 2px #000)}
+[hidden]{display:none!important}
 #mapTip{position:absolute;left:14px;bottom:10px;font-size:13px;color:var(--mute);pointer-events:none}
 #zoom{position:absolute;right:10px;top:10px;min-height:40px;padding:0 14px;font-size:15px;border-radius:12px;background:#00000066}
 a{color:#7cc4ff}
@@ -79,6 +83,8 @@ a{color:#7cc4ff}
 
   <section id="mapbox" aria-label="附近測速點地圖">
     <canvas id="map"></canvas>
+    <div id="mapgl" hidden></div>
+    <button id="follow" type="button" hidden>跟隨我</button>
     <button id="zoom" type="button">1 km</button>
     <div id="mapTip">按「開始」後顯示你附近的測速點</div>
   </section>
@@ -98,6 +104,8 @@ a{color:#7cc4ff}
       <label class="file" for="csv">匯入 CSV<input id="csv" type="file" accept=".csv,text/csv"></label>
       <button id="test" type="button">測試提醒</button>
     </div>
+    <div class="row"><button id="dlmap" type="button">下載離線地圖</button></div>
+    <p class="small" id="mapInfo">下載一次約 65 MB，之後完全在手機上顯示，不會把位置送出去。</p>
     <p class="small">資料：<a href="https://data.gov.tw/dataset/7320">警政署「測速執法設置點」</a>，也可以自己下載 CSV 後匯入。</p>
     <label class="opt">語音提醒<input id="voice" type="checkbox" checked></label>
     <label class="opt">超速幾 km/h 才警告<input id="margin" type="number" min="0" max="20" value="3"></label>
@@ -145,7 +153,7 @@ function loadCSV(text, date) {
     li.textContent = `${t} → ${v.h.length ? v.h.map(x => x + '°').join(',') : '不分方向'}（${v.n}）`;
     ul.appendChild(li);
   });
-  showDB(date);
+  showDB(date); syncCams();
   return r;
 }
 $('csv').addEventListener('change', async e => {
@@ -234,6 +242,7 @@ $('zoom').addEventListener('click', () => {
   drawMap();
 });
 function drawMap() {
+  if (gl) { updateGL(); return; }
   const cv = $('map'), dpr = window.devicePixelRatio || 1;
   const W = cv.clientWidth, H = cv.clientHeight;
   if (!W || !H) return;
@@ -286,6 +295,115 @@ function drawMap() {
   g.textAlign = 'start'; g.textBaseline = 'alphabetic';
 }
 window.addEventListener('resize', drawMap);
+
+// ---------- 離線街道地圖（整個台灣地圖檔存在手機裡，看地圖時不連網，位置不會外流） ----------
+const MAP_CACHE = 'speedcam-map', MAP_URL = 'map/taiwan.pmtiles';
+let gl = null, glReady = false, glMe = null, follow = true, mapBlob = null;
+function loadScript(src) {
+  return new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('載入失敗 ' + src)); document.head.appendChild(s); });
+}
+async function cachedMap() {
+  try { const r = await (await caches.open(MAP_CACHE)).match(MAP_URL); return r ? await r.blob() : null; } catch (e) { return null; }
+}
+function showMapInfo() {
+  if (!mapBlob) return;
+  $('mapInfo').textContent = `離線地圖已存在手機（${(mapBlob.size / 1e6).toFixed(0)} MB），沒網路也能看，位置不會送出去。`;
+  $('dlmap').textContent = '重新下載地圖';
+}
+$('dlmap').addEventListener('click', async () => {
+  const btn = $('dlmap'); btn.disabled = true;
+  try {
+    navigator.storage?.persist?.().catch(() => {});
+    const r = await fetch(MAP_URL, { cache: 'no-store' });
+    if (!r.ok) throw new Error('網站上沒有地圖檔');
+    const total = +r.headers.get('content-length') || 0, rd = r.body.getReader(), parts = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await rd.read(); if (done) break;
+      parts.push(value); got += value.length;
+      $('mapInfo').textContent = `下載中 ${(got / 1e6).toFixed(0)}${total ? ' / ' + (total / 1e6).toFixed(0) : ''} MB…`;
+    }
+    const blob = new Blob(parts);
+    await (await caches.open(MAP_CACHE)).put(MAP_URL, new Response(blob));
+    mapBlob = blob; showMapInfo();
+    if (gl) location.reload(); else await initMap(blob);
+  } catch (e) { $('mapInfo').textContent = '下載失敗：' + e.message + '（空間不足或網路中斷）'; }
+  btn.disabled = false;
+});
+function camData() {
+  const pts = [], dirs = [];
+  cams.forEach((k, i) => {
+    pts.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [k.lon, k.lat] }, properties: { l: k.limit ? String(k.limit) : '?' } });
+    if (k.h >= 0) {
+      const r = k.h * Math.PI / 180, d = 40;
+      dirs.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[k.lon, k.lat],
+        [k.lon + Math.sin(r) * d / (111320 * Math.cos(k.lat * Math.PI / 180)), k.lat + Math.cos(r) * d / 110540]] } });
+    }
+  });
+  return [{ type: 'FeatureCollection', features: pts }, { type: 'FeatureCollection', features: dirs }];
+}
+function hotData() {
+  const k = cur && cams[cur.i];
+  return { type: 'FeatureCollection', features: k ? [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [k.lon, k.lat] } }] : [] };
+}
+function syncCams() {
+  if (!glReady) return;
+  const [p, d] = camData(); gl.getSource('cams').setData(p); gl.getSource('camdir').setData(d);
+}
+async function initMap(blob) {
+  if (gl) return;
+  const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'map/maplibre-gl.css'; document.head.appendChild(css);
+  await loadScript('map/maplibre-gl-csp.js'); await loadScript('map/pmtiles.js');
+  const layers = await (await fetch('map/layers.json')).json();
+  const base = new URL('map/', location.href).href;
+  maplibregl.setWorkerUrl(base + 'maplibre-gl-csp-worker.js');
+  const proto = new pmtiles.Protocol(); maplibregl.addProtocol('pmtiles', proto.tile);
+  proto.add(new pmtiles.PMTiles(new pmtiles.FileSource(new File([blob], 'taiwan.pmtiles'))));
+  $('map').hidden = true; $('zoom').hidden = true; $('mapTip').hidden = true; $('mapgl').hidden = false;
+  gl = new maplibregl.Map({
+    container: 'mapgl',
+    style: { version: 8, glyphs: base + 'fonts/{fontstack}/{range}.pbf', sprite: base + 'sprites/dark',
+      sources: { protomaps: { type: 'vector', url: 'pmtiles://taiwan.pmtiles', attribution: '© OpenStreetMap' } }, layers },
+    center: me ? [me.lon, me.lat] : [120.97, 23.75], zoom: me ? 15 : 6.3, minZoom: 5, maxZoom: 18,
+    maxBounds: [[115.5, 20], [124.5, 28]], dragRotate: false, pitchWithRotate: false, touchPitch: false,
+    attributionControl: { compact: true }, localIdeographFontFamily: '"PingFang TC","Heiti TC",sans-serif',
+  });
+  gl.touchZoomRotate.disableRotation(); gl.keyboard.disableRotation();
+  gl.on('dragstart', () => { if (me) { follow = false; $('follow').hidden = false; } });
+  gl.on('load', () => {
+    const [p, d] = camData();
+    gl.addSource('cams', { type: 'geojson', data: p });
+    gl.addSource('camdir', { type: 'geojson', data: d });
+    gl.addSource('hot', { type: 'geojson', data: hotData() });
+    gl.addLayer({ id: 'camdir', type: 'line', source: 'camdir', minzoom: 14, paint: { 'line-color': '#ffffffcc', 'line-width': 4 } });
+    gl.addLayer({ id: 'hot', type: 'circle', source: 'hot', paint: { 'circle-radius': 22, 'circle-color': '#ffb02055', 'circle-stroke-color': '#ffb020', 'circle-stroke-width': 3 } });
+    gl.addLayer({ id: 'cams', type: 'circle', source: 'cams', paint: {
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 2.5, 12, 7, 15, 13],
+      'circle-color': '#fff', 'circle-stroke-color': '#e0242f', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 7, 1, 13, 3] } });
+    gl.addLayer({ id: 'camlimit', type: 'symbol', source: 'cams', minzoom: 12.5, layout: {
+      'text-field': ['get', 'l'], 'text-font': ['Noto Sans Medium'], 'text-size': ['interpolate', ['linear'], ['zoom'], 13, 10, 16, 13],
+      'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#111' } });
+    glReady = true; updateGL();
+  });
+}
+function updateGL() {
+  if (!glReady) return;
+  gl.getSource('hot').setData(hotData());
+  if (!me) { glMe?.remove(); glMe = null; $('follow').hidden = true; follow = true; return; }
+  if (!glMe) {
+    const el = document.createElement('div'); el.className = 'me';
+    glMe = new maplibregl.Marker({ element: el, rotationAlignment: 'map', pitchAlignment: 'map' }).setLngLat([me.lon, me.lat]).addTo(gl);
+  }
+  glMe.setLngLat([me.lon, me.lat]).setRotation(course ?? 0);
+  if (follow) gl.easeTo({ center: [me.lon, me.lat], bearing: course ?? gl.getBearing(), zoom: gl.getZoom() < 12 ? 15.5 : gl.getZoom(),
+    offset: [0, gl.getContainer().clientHeight * 0.18], duration: 900, essential: true });
+}
+$('follow').addEventListener('click', () => { follow = true; $('follow').hidden = true; updateGL(); });
+(async () => {
+  mapBlob = await cachedMap();
+  if (mapBlob) { showMapInfo(); initMap(mapBlob).catch(e => say('地圖載入失敗：' + e.message)); }
+})();
+
 
 // ---------- GPS ----------
 function onPos(p) {

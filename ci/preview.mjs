@@ -1,0 +1,44 @@
+// 在 GitHub 上用無頭瀏覽器跑一次 App：下載離線地圖、模擬開車經過測速點、截圖
+import { chromium, webkit } from 'playwright';
+import fs from 'fs';
+import { createRequire } from 'module';
+const L = createRequire(import.meta.url)('../camlogic.js');
+const { cams } = L.camsFromCSV(L.decode(fs.readFileSync('cams.csv')));
+// 找台北一個「往北拍」、速限 50 的測速點，從它南邊 700 m 往北開
+const cam = cams.find(k => k.h === 0 && k.limit === 50 && k.lat > 24.95 && k.lat < 25.1 && k.lon > 121.45 && k.lon < 121.6) || cams.find(k => k.h === 0);
+console.log('目標測速點', cam);
+fs.mkdirSync('shots', { recursive: true });
+let bad = 0;
+for (const [name, bt] of [['chromium', chromium], ['webkit', webkit]]) {
+  const b = await bt.launch();
+  const start = { latitude: cam.lat - 700 / 110540, longitude: cam.lon };
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, geolocation: start, permissions: ['geolocation'] });
+  const pg = await ctx.newPage(), logs = [];
+  pg.on('console', m => logs.push(m.type() + ': ' + m.text()));
+  pg.on('pageerror', e => { logs.push('PAGEERROR ' + e.message); bad++; });
+  pg.on('request', r => { if (!/^(http:\/\/localhost|blob:|data:)/.test(r.url())) { logs.push('EXTERNAL ' + r.url()); bad++; } });
+  await pg.goto('http://localhost:8000/');
+  await pg.waitForTimeout(1500);
+  await pg.evaluate(() => { document.getElementById('setup').open = true; });
+  await pg.click('#dlmap');
+  await pg.waitForFunction(() => /已存在/.test(document.getElementById('mapInfo').textContent), null, { timeout: 180000 });
+  await pg.waitForTimeout(5000);
+  await pg.evaluate(() => { document.getElementById('setup').open = false; scrollTo(0, 0); });
+  await pg.screenshot({ path: `shots/${name}-1-taiwan.png` });
+  await pg.click('#go');
+  for (let i = 0; i <= 22; i++) {            // 每秒約 14 m（50 km/h）
+    await ctx.setGeolocation({ latitude: start.latitude + i * 14 / 110540, longitude: start.longitude, accuracy: 8 });
+    await pg.waitForTimeout(1000);
+  }
+  await pg.waitForTimeout(2500);
+  await pg.screenshot({ path: `shots/${name}-2-driving.png` });
+  const state = await pg.evaluate(() => ({ dash: document.getElementById('dash').className, dist: document.getElementById('dist').textContent, gps: document.getElementById('gpsTxt').textContent }));
+  console.log(name, JSON.stringify(state));
+  console.log(logs.filter(l => !l.startsWith('debug')).slice(0, 40).join('\n'));
+  // 重新開啟：確認地圖從手機快取載入
+  await pg.reload(); await pg.waitForTimeout(6000);
+  await pg.screenshot({ path: `shots/${name}-3-reopen.png` });
+  await b.close();
+}
+console.log(bad ? `有 ${bad} 個問題` : '沒有錯誤，也沒有對外連線');
+process.exit(bad ? 1 : 0);
